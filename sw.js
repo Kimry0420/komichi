@@ -1,6 +1,6 @@
 // こみち のオフライン用。アプリの部品はスマホに保存して、電波がなくても開けるようにする。
 // 部品を直したら VERSION を上げる（上げると、次に開いた時に新しい部品に入れかわる）。
-const VERSION = 'komichi-2026-12-21-2';
+const VERSION = 'komichi-2026-12-27-1';
 const SHELL = ['./', 'index.html', 'app.js', 'sync.js', 'config.js', 'data.js', 'engine.js', 'map.js', 'vendor/supabase.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 

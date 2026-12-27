@@ -15,12 +15,15 @@ const OPT = {
   comp: ['1人', '友達', '恋人', '家族'],
   mood: ['おまかせ', 'のんびり', '食べ歩き', '文化・アート', '写真・景色'],
   rain: [[false, '晴れ・くもり'], [true, '雨']],
-  dinner: [['in', 'コースに入れる'], ['set', 'もう決まっている'], ['none', 'いらない']]
+  dinner: [['in', 'コースに入れる'], ['set', 'もう決まっている'], ['none', 'いらない']],
+  gear: [['walk', '歩きやすい靴'], ['usual', 'ふつう'], ['dressy', 'ヒール・きれいめ']]
 };
+const GEAR_NOTE = { walk: 'いっぱい歩ける日。1区間30分くらい歩くこともあるよ', usual: '1区間15分までの歩きで組むよ', dressy: '歩きは少なめ。1区間10分までで組むよ' };
+const GEAR_TXT = { walk: '歩きやすい靴', dressy: 'きれいめ' };
 const DTIMES = []; for (let m = 17 * 60; m <= 21 * 60 + 30; m += 30) DTIMES.push(m);
 const TIMES = []; for (let m = 7 * 60; m <= 22 * 60; m += 30) TIMES.push(m);
 
-let S = { view: 'home', form: { st: 'nippori', start: 660, end: 1020, budget: 3000, comp: '友達', mood: 'おまかせ', rain: false, dinner: 'in', dinAt: 1080, dinPlace: 'st:nippori', dinQ: '' }, results: [], seed: 0, course: null, prog: {}, tab: 'list', swap: null, review: null, saved: '', visits: {}, here: null, memo: false, peek: false };
+let S = { view: 'home', form: { st: 'nippori', start: 660, end: 1020, budget: 3000, comp: '友達', mood: 'おまかせ', rain: false, dinner: 'in', dinAt: 1080, dinPlace: 'st:nippori', dinQ: '', gear: 'usual' }, results: [], seed: 0, course: null, prog: {}, tab: 'list', swap: null, review: null, saved: '', visits: {}, here: null, memo: false, peek: false };
 const SY = window.Sync || { on: false, push() {}, user: () => null, pending: () => 0, failed: () => [], uuid: () => String(Date.now()) };
 const isoOf = t => (t ? new Date(t).toISOString() : null);
 const PARTY = { '1人': 1, '友達': 2, '恋人': 2, '家族': 3 };
@@ -40,7 +43,7 @@ function syncCourse(c, f) {
 
 function load() {
   try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.form) S = Object.assign(S, s, { swap: null, saved: '' }); } catch (e) {}
-  S.form = Object.assign({ dinner: 'in', dinAt: 1080, dinPlace: 'st:nippori', dinQ: '' }, S.form);
+  S.form = Object.assign({ dinner: 'in', dinAt: 1080, dinPlace: 'st:nippori', dinQ: '', gear: 'usual' }, S.form);
   S.visits = S.visits || {}; if (S.here === undefined) S.here = null; S.memo = false; S.peek = false;
   if (S.view === 'form') S.view = 'home';
   if (S.review && !S.review.rates) { S.review = null; if (S.view === 'review') S.view = 'course'; }
@@ -74,7 +77,7 @@ function dinSpot(f) {
   return { n: st.n, lat: st.lat, lng: st.lng, q: st.n + ' 東京' };
 }
 function optFrom(f) {
-  const o = { station: E.STATIONS.find(s => s.id === f.st), start: f.start, end: f.end, budget: f.budget, comp: f.comp, mood: f.mood, rain: f.rain, dinner: f.dinner || 'in' };
+  const o = { station: E.STATIONS.find(s => s.id === f.st), start: f.start, end: f.end, budget: f.budget, comp: f.comp, mood: f.mood, rain: f.rain, dinner: f.dinner || 'in', gear: f.gear || 'usual' };
   if (o.dinner === 'set') { const d = dinSpot(f); o.end = f.dinAt; o.dest = d; if (d.id) o.exclude = [d.id]; }
   return o;
 }
@@ -98,6 +101,7 @@ function viewForm() {
   const f = S.form;
   return `<div class="bar"><button class="back" data-go="home" aria-label="さがすにもどる">‹</button><b>どこで、どう過ごす？</b></div>
   <section>
+    <h2>今日の格好は？</h2>${chips('gear', OPT.gear, f.gear || 'usual')}<p class="small" style="margin-top:6px">${esc(GEAR_NOTE[f.gear || 'usual'])}</p>
     <h2>出発する駅</h2>${chips('st', OPT.st, f.st)}
     <h2>夕ごはんの予定は？</h2>${chips('dinner', OPT.dinner, f.dinner)}
     ${f.dinner === 'set' ? `<h2 style="font-size:14px;margin-top:14px">何時から？</h2><select id="fdin" aria-label="夕ごはんの時刻">${DTIMES.map(m => `<option value="${m}"${m === f.dinAt ? ' selected' : ''}>${hm(m)}</option>`).join('')}</select>
@@ -122,7 +126,7 @@ function metaLine(c) {
 function viewResults() {
   const f = S.form, st = E.STATIONS.find(s => s.id === f.st);
   const head = `<div class="bar"><button class="back" data-go="form" aria-label="条件にもどる">‹</button><b>こんなのどう？</b></div>
-  <p class="note" style="margin-top:10px">${esc(st.n)}・${hm(f.start)}〜${hm(f.dinner === 'set' ? f.dinAt : f.end)}・${f.budget ? esc(yen(f.budget)) + 'まで' : '予算なし'}・${esc(f.comp)}・${esc(f.mood)}${f.rain ? '・雨' : ''}・${esc(dinnerText(f))}</p>`;
+  <p class="note" style="margin-top:10px">${esc(st.n)}・${hm(f.start)}〜${hm(f.dinner === 'set' ? f.dinAt : f.end)}・${f.budget ? esc(yen(f.budget)) + 'まで' : '予算なし'}・${esc(f.comp)}・${esc(f.mood)}${f.rain ? '・雨' : ''}${GEAR_TXT[f.gear] ? '・' + GEAR_TXT[f.gear] : ''}・${esc(dinnerText(f))}</p>`;
   if (!S.results.length) return head + `<div class="empty">${CAT.replace('<svg', '<svg width="72" height="72"')}<p>この条件だと組めなかったよ。時間を長くするか、予算を上げてみてね。</p><button class="ghost" data-go="form">条件を変える</button></div>`;
   S.dinSel = S.dinSel || {};
   return head + S.results.map((c0, i) => { const withD = c0.dinnerVer && (S.dinSel[i] !== undefined ? S.dinSel[i] : f.dinner === 'in'); const c = withD ? c0.dinnerVer : c0; return `<article class="card"><div class="small">${i === 0 ? 'いちばんのおすすめ' : 'ほかの案 ' + i}</div><h3>${esc(c.title)}</h3>${c0.dinnerVer ? `<div class="dsel" role="group" aria-label="夕ごはん"><button data-dsel="${i}" data-v="1" aria-pressed="${!!withD}">夕ごはんあり</button><button data-dsel="${i}" data-v="0" aria-pressed="${!withD}">夕ごはんなし</button></div>` : (f.dinner === 'in' && f.end >= 1110 && !c0.stops.some(s => s.start >= 1020 && /meal/.test(BY[s.id].f || '')) ? '<div class="small">この時間だと、近くで夕ごはんのお店が見つからなかったよ</div>' : '')}${metaLine(c)}${stopChips(c)}

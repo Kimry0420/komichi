@@ -71,6 +71,24 @@
   };
   const COMP = { '1人': 'so', '友達': 'fr', '恋人': 'cp', '家族': 'fa' };
 
+  // 今日の格好で、歩ける長さを変える
+  // leg: 1区間の上限（分）、share: 歩きが時間に占める割合の目安、pen: 歩き1分あたりの負担、
+  // alt: 差し替え候補の「前の場所から」の上限、dest: 決まった夕ごはんの場所まで
+  const GEAR = {
+    walk: { leg: 30, share: 0.5, pen: 0.08, alt: 20, dest: 20 },   // 歩きやすい靴（いっぱい歩ける）
+    usual: { leg: 15, share: 0.3, pen: 0.12, alt: 12, dest: 15 },  // ふつう（これまでと同じ）
+    dressy: { leg: 10, share: 0.2, pen: 0.2, alt: 10, dest: 10 }   // ヒール・きれいめ（歩きは少なめ）
+  };
+  function lim(opt) {
+    const g = GEAR[opt.gear] || GEAR.usual;
+    if (!opt.rain) return g;
+    // 雨の日：ふつう・きれいめは1区間10分まで（これまでと同じ）。歩きやすい靴でも15分まで
+    return opt.gear === 'walk' ? Object.assign({}, g, { leg: 15, pen: 0.15, alt: 15, dest: 15 })
+      : Object.assign({}, g, { leg: Math.min(g.leg, 10), pen: Math.max(g.pen, 0.2) });
+  }
+  // 夕ごはんを足す時と差し替え候補は、これまで雨でも上限を変えていなかったので、雨は歩きやすい靴の時だけ見る
+  const softLim = opt => (opt.rain && opt.gear === 'walk') ? lim(opt) : (GEAR[opt.gear] || GEAR.usual);
+
   // (a) 場所の点：行く時刻と天気で変わる
   function placeScore(p, start, opt) {
     let s = p.sat * 1.0 + p.sur * 0.5;
@@ -102,7 +120,8 @@
     const last = st.stops.length ? st.stops[st.stops.length - 1] : null;
     const from = last ? exitOf(last.p) : opt.station;
     const w = walkTo(from, p);
-    if (w > (opt.rain ? 10 : 15)) return null;
+    const L = lim(opt);
+    if (w > L.leg) return null;
     if (last && last.p.c === p.c) return null; // 同じ種類を続けない
     // ライナーは片道で使う。行きは1回だけ、帰りは向こうで1か所以上寄ってから
     if (has(p, 'out') && st.rides >= 1) return null;
@@ -143,7 +162,7 @@
       if (wd > 12) d -= (wd - 12) * (left < 90 ? 0.6 : left < 180 ? 0.2 : 0.05);
     }
     // (c) 負担の点
-    d -= w * (opt.rain ? 0.2 : 0.12) + sl.wait * 0.1;
+    d -= w * L.pen + sl.wait * 0.1;
 
     const stops = st.stops.concat([{ p, arr: st.t + w + BUF, start: sl.start, end, walk: w, ps: placeScore(p, sl.start, opt) }]);
     return {
@@ -183,7 +202,7 @@
     const spare = opt.end - st.t - ns.w;
     if (spare > 60) s -= (spare - 60) / 20;
     const walkSum = st.stops.reduce((a, x) => a + x.walk, 0) + ns.w;
-    if (walkSum > (opt.end - opt.start) * 0.3) s -= 2;
+    if (walkSum > (opt.end - opt.start) * lim(opt).share) s -= 2;
     return Object.assign({}, st, { total: s, endStation: ns, walkSum, miss });
   }
 
@@ -213,7 +232,8 @@
         if (st.stops.length >= mn) {
           const f = finish(st, opt);
           if (!f) continue;
-          if (opt.dest && f.endStation.w > 15) f.total -= 8 + (f.endStation.w - 15); // 夕ごはんの場所まで15分以内で終えるのを強く優先
+          const dc = lim(opt).dest;
+          if (opt.dest && f.endStation.w > dc) f.total -= 8 + (f.endStation.w - dc); // 夕ごはんの場所まで（ふつうは15分）以内で終えるのを強く優先
           const k = [...st.stops.map(x => x.p.id)].sort().join(',');
           const prev = finals.get(k);
           if (!prev || prev.total < f.total) finals.set(k, f);
@@ -258,6 +278,7 @@
   // 土台のコースに夕ごはんを足す。どこかの場所のあとで切って、歩いて15分以内のお店を17:30〜20:00に入れる
   function addDinner(c, opt, cand) {
     if (opt.end < 1110) return null; // 18:30より前に終わる日は足さない
+    const L = softLim(opt);
     let best = null;
     for (let k = c.stops.length - 1; k >= 0; k--) {
       const head = c.stops.slice(0, k + 1), last = head[k];
@@ -268,7 +289,7 @@
         if (!isMeal(m) || used.has(m.id)) continue;
         if (has(last.p, 'out')) continue; // 乗った直後では切らない
         const w = walk(exitOf(last.p), m);
-        if (w > 15) continue;
+        if (w > L.leg) continue;
         const arr = last.end + w + BUF;
         const sl = slot(m, Math.max(arr, 1050), m.st, 30);
         if (!sl || sl.start > 1200) continue;
@@ -290,7 +311,7 @@
       for (const q of cand) {
         if (used.has(q.id) || isMeal(q) || isRide(q) || q.c === last.p.c) continue;
         const w1 = walk(exitOf(last.p), q), w2 = walk(q, m);
-        if (w1 > 15 || w2 > 15) continue;
+        if (w1 > L.leg || w2 > L.leg) continue;
         const qs = slot(q, last.end + w1 + BUF, q.st);
         if (!qs || qs.start + q.st + w2 + BUF > sl.start) continue;
         const outdoor = q.out >= 0.5 && !has(q, 'night') && !has(q, 'bath');
@@ -410,16 +431,17 @@
     const t0 = idx > 0 ? stops[idx - 1].end : opt.start;
     const nxt = stops[idx + 1] ? byId[stops[idx + 1].id] : null;
     const used = new Set(stops.map(s => s.id));
+    const L = softLim(opt);
     const out = [];
     for (const p of places) {
       if (!usable(p, opt) || used.has(p.id) || isRide(p)) continue;
       const w = walk(prev, p);
-      if (w > 12) continue;
+      if (w > L.alt) continue;
       const sl = slot(p, t0 + w + BUF, p.st);
       if (!sl) continue;
-      if (nxt && walk(p, nxt) > 15) continue;
+      if (nxt && walk(p, nxt) > L.leg) continue;
       if (isMeal(p) && opt.dinner !== 'in' && sl.start >= 990) continue;
-      let s = placeScore(p, sl.start, opt) - w * 0.1;
+      let s = placeScore(p, sl.start, opt) - w * L.pen / 1.2;
       if (opt.rain && p.out === 0) s += 1;
       out.push({ id: p.id, s, walk: w, start: sl.start });
     }
@@ -448,5 +470,5 @@
     });
   }
 
-  G.Engine = { STATIONS, ALL_STATIONS, exitOf, isRide, plan, alternatives, retime, walk, slot, usable, SUNSET };
+  G.Engine = { STATIONS, ALL_STATIONS, exitOf, isRide, plan, alternatives, retime, walk, slot, usable, SUNSET, GEAR, lim };
 })(typeof window !== 'undefined' ? window : globalThis);
